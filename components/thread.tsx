@@ -1,28 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import {
-  AuiIf,
-  ComposerPrimitive,
-  ThreadPrimitive,
-  type MessageState,
-} from '@assistant-ui/react';
+import { AuiIf, ComposerPrimitive, ThreadPrimitive } from '@assistant-ui/react';
 import {
   ArrowDownIcon,
-  ChevronRightIcon,
   CornerDownLeftIcon,
   PlayIcon,
   RotateCcwIcon,
   SquareIcon,
 } from 'lucide-react';
 
-import { Badge } from '@/components/ui/badge';
+import { GeneratingLine, MessageLine } from '@/components/thread/message-line';
 import { Button } from '@/components/ui/button';
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import {
   Select,
   SelectContent,
@@ -30,165 +19,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { LineMeta } from '@/lib/use-talk';
 import type { Character } from '@/src/types';
-
-const POLICY_LABEL: Record<string, string> = {
-  director: '导演调度',
-  bidding: '竞价',
-  'round-robin': '轮流',
-};
-
-/** 从 message 里取出我们塞进去的角色信息。 */
-function lineMetaOf(message: MessageState): LineMeta | null {
-  // metadata.custom 是 Record<string, unknown>，和 LineMeta 没有结构重叠，
-  // 必须先过 unknown 再断言。下面的 speakerId 检查兜住运行时。
-  const custom = message.metadata?.custom as unknown as LineMeta | undefined;
-  return custom?.speakerId ? custom : null;
-}
-
-function textOf(message: MessageState): string {
-  return message.content
-    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-    .map((p) => p.text)
-    .join('\n');
-}
-
-/** 导演插话：居中、虚线框，和角色台词明显区分。 */
-function DirectorNote({ text }: { text: string }) {
-  return (
-    <div className="my-4 flex justify-center">
-      <div className="border-muted-foreground/30 bg-muted/40 text-muted-foreground max-w-[80%] rounded-lg border border-dashed px-3 py-2 text-sm">
-        <span className="mr-2 text-xs font-medium tracking-wide uppercase opacity-70">
-          导演
-        </span>
-        {text}
-      </div>
-    </div>
-  );
-}
-
-function CharacterLine({
-  meta,
-  text,
-}: {
-  meta: LineMeta;
-  text: string;
-}) {
-  const hue = { '--speaker-hue': `${meta.hue}` } as React.CSSProperties;
-
-  return (
-    <div className="group/line py-2" style={hue}>
-      {/* 调度理由：为什么轮到这个人说话。 */}
-      {meta.reason ? (
-        <div className="text-muted-foreground/70 mb-1.5 pl-11 text-xs">
-          <span className="opacity-60">
-            [{meta.policy ? (POLICY_LABEL[meta.policy] ?? meta.policy) : '调度'}]
-          </span>{' '}
-          {meta.reason}
-        </div>
-      ) : null}
-
-      <div className="flex gap-3">
-        <div
-          className="speaker-dot mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-medium text-white"
-          aria-hidden
-        >
-          {meta.speakerName.slice(0, 1)}
-        </div>
-
-        <div className="min-w-0 flex-1">
-          <div className="mb-1 flex flex-wrap items-center gap-2">
-            <span className="speaker-name text-sm font-semibold">
-              {meta.speakerName}
-            </span>
-            {meta.emotion ? (
-              <span className="text-muted-foreground text-xs">
-                · {meta.emotion}
-              </span>
-            ) : null}
-            {meta.wantsToEnd ? (
-              <Badge variant="outline" className="text-[10px]">
-                想收场
-              </Badge>
-            ) : null}
-            {meta.model ? (
-              <span className="text-muted-foreground/50 ml-auto font-mono text-[10px]">
-                {meta.model}
-              </span>
-            ) : null}
-          </div>
-
-          <div className="speaker-tint rounded-lg border px-3 py-2">
-            {meta.action ? (
-              <span className="text-muted-foreground mr-1.5 text-sm italic">
-                （{meta.action}）
-              </span>
-            ) : null}
-            <span className="text-[15px] leading-relaxed whitespace-pre-wrap">
-              {text}
-            </span>
-          </div>
-
-          {meta.thought ? (
-            <Collapsible>
-              <CollapsibleTrigger className="text-muted-foreground hover:text-foreground group/th mt-1 flex items-center gap-1 text-xs transition-colors">
-                <ChevronRightIcon className="size-3 transition-transform group-data-[state=open]/th:rotate-90" />
-                心里想的
-              </CollapsibleTrigger>
-              <CollapsibleContent className="data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down overflow-hidden">
-                <div className="text-muted-foreground border-muted-foreground/30 mt-1 border-l-2 pl-3 text-sm italic">
-                  {meta.thought}
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          ) : null}
-
-          {meta.intent ? (
-            <div className="text-muted-foreground/60 mt-1 text-xs">
-              目的：{meta.intent}
-            </div>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function Line({ message }: { message: MessageState }) {
-  const meta = lineMetaOf(message);
-  const text = textOf(message);
-
-  if (!meta) {
-    // 理论上到不了这里：所有消息都是我们自己造的。留个兜底。
-    return <div className="py-2 text-sm whitespace-pre-wrap">{text}</div>;
-  }
-
-  return meta.kind === 'director' ? (
-    <DirectorNote text={text} />
-  ) : (
-    <CharacterLine meta={meta} text={text} />
-  );
-}
-
-function Generating() {
-  return (
-    <div className="text-muted-foreground flex items-center gap-2 py-3 pl-11 text-sm">
-      <span className="flex gap-1">
-        <span className="bg-muted-foreground/60 size-1.5 animate-bounce rounded-full [animation-delay:-0.3s]" />
-        <span className="bg-muted-foreground/60 size-1.5 animate-bounce rounded-full [animation-delay:-0.15s]" />
-        <span className="bg-muted-foreground/60 size-1.5 animate-bounce rounded-full" />
-      </span>
-      正在生成
-    </div>
-  );
-}
 
 export interface ThreadProps {
   characters: Character[];
   isRunning: boolean;
   error: string | null;
   turns: number;
+  canForceSpeaker: boolean;
   onRun: (opts?: { speakerId?: string }) => void;
   onStop: () => void;
   onReset: () => void;
@@ -199,6 +37,7 @@ export function Thread({
   isRunning,
   error,
   turns,
+  canForceSpeaker,
   onRun,
   onStop,
   onReset,
@@ -207,7 +46,7 @@ export function Thread({
   const [forced, setForced] = useState('auto');
 
   const runWithForced = () =>
-    onRun(forced === 'auto' ? undefined : { speakerId: forced });
+    onRun(!canForceSpeaker || forced === 'auto' ? undefined : { speakerId: forced });
 
   return (
     <ThreadPrimitive.Root className="flex h-full flex-col overflow-hidden">
@@ -222,11 +61,11 @@ export function Thread({
           </AuiIf>
 
           <ThreadPrimitive.Messages>
-            {({ message }) => <Line message={message} />}
+            {({ message }) => <MessageLine message={message} />}
           </ThreadPrimitive.Messages>
 
           <AuiIf condition={(s) => s.thread.isRunning}>
-            <Generating />
+            <GeneratingLine />
           </AuiIf>
         </div>
       </ThreadPrimitive.Viewport>
@@ -253,38 +92,30 @@ export function Thread({
           ) : null}
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              onClick={runWithForced}
-              disabled={isRunning || characters.length < 2}
-            >
+            <Button size="sm" onClick={runWithForced} disabled={isRunning || characters.length < 2}>
               <PlayIcon className="size-3.5" />
               生成 {turns} 句
             </Button>
 
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={onStop}
-              disabled={!isRunning}
-            >
-              <SquareIcon className="size-3.5" />
-              停
+            <Button size="sm" variant="outline" onClick={onStop} disabled={!isRunning}>
+              <SquareIcon className="size-3.5" />停
             </Button>
 
-            <Select value={forced} onValueChange={setForced}>
-              <SelectTrigger size="sm" className="w-[150px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="auto">下一句：自动</SelectItem>
-                {characters.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    下一句：{c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {canForceSpeaker ? (
+              <Select value={forced} onValueChange={setForced}>
+                <SelectTrigger size="sm" className="w-[150px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">下一句：自动</SelectItem>
+                  {characters.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      下一句：{c.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
 
             <Button
               size="sm"

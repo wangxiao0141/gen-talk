@@ -9,6 +9,7 @@ import {
   type ModelId,
 } from './model';
 import { RefusalError, looksLikeRefusal, withParseRetry } from './retry';
+import { resolveGenerationRuntimeOptions, validateConversationScene } from './generation-options';
 import { bidSchema, directorSchema, lineSchema } from './schema';
 import {
   bidInstructions,
@@ -58,13 +59,8 @@ export class Conversation {
 
   constructor(options: ConversationOptions) {
     const { scene } = options;
-    if (scene.characters.length < 2) {
-      throw new Error('至少需要两个角色才能对话');
-    }
-    const ids = new Set(scene.characters.map((c) => c.id));
-    if (ids.size !== scene.characters.length) {
-      throw new Error('角色 id 有重复');
-    }
+    validateConversationScene(scene);
+    const runtimeOptions = resolveGenerationRuntimeOptions(options);
 
     this.scene = scene;
     this.modelId = options.model ?? DEFAULT_MODEL;
@@ -77,14 +73,11 @@ export class Conversation {
     this.effort = options.effort ?? DEFAULT_EFFORT;
     this.directorEffort = options.directorEffort ?? DEFAULT_EFFORT;
     this.policy = options.policy ?? 'director';
-    this.temperature = options.temperature ?? 0.9;
-    this.historyWindow = options.historyWindow;
-    // 该端点偶发 empty response（实测约 1/16，重试即恢复），SDK 默认 2 次不够。
-    this.maxRetries = options.maxRetries ?? 4;
-    // 解析失败/跳出角色的重试次数。实测单次成功率 haiku 8/10、sonnet 9/10，
-    // 3 次尝试能把单句失败率压到千分之几。
-    this.parseAttempts = options.parseAttempts ?? 3;
-    this.onRetry = options.onRetry;
+    this.temperature = runtimeOptions.temperature;
+    this.historyWindow = runtimeOptions.historyWindow;
+    this.maxRetries = runtimeOptions.maxRetries;
+    this.parseAttempts = runtimeOptions.parseAttempts;
+    this.onRetry = runtimeOptions.onRetry;
   }
 
   get lines(): readonly DialogueLine[] {
@@ -102,22 +95,20 @@ export class Conversation {
    * 内部一律走 streamText——单一代码路径，不用维护流式和非流式两套。
    * 不传 hooks.onDelta 时行为和以前完全一样，只是多消费一次流。
    */
-  async nextLine(
-    options?: {
-      /** 指定谁说话，跳过调度。 */
-      override?: { speakerId: string; intent?: string };
-      /**
-       * 每次尝试开始时回调一次——注意是每次「尝试」，不是每句。
-       *
-       * 解析失败或拒演会重试，重试时 onDelta 从头再来一遍。所以这个回调
-       * 兼作「重置信号」：收到它就该把这一句已经拼出来的文本清空，否则
-       * 重试的增量会接在上一次的残句后面，同一句被拼两遍。
-       */
-      onSpeaker?: (speaker: Character, meta: TurnMeta) => void;
-      /** text 字段每长出一截就回调一次，传增量。 */
-      onDelta?: (delta: string) => void;
-    },
-  ): Promise<{ line: DialogueLine; meta: TurnMeta }> {
+  async nextLine(options?: {
+    /** 指定谁说话，跳过调度。 */
+    override?: { speakerId: string; intent?: string };
+    /**
+     * 每次尝试开始时回调一次——注意是每次「尝试」，不是每句。
+     *
+     * 解析失败或拒演会重试，重试时 onDelta 从头再来一遍。所以这个回调
+     * 兼作「重置信号」：收到它就该把这一句已经拼出来的文本清空，否则
+     * 重试的增量会接在上一次的残句后面，同一句被拼两遍。
+     */
+    onSpeaker?: (speaker: Character, meta: TurnMeta) => void;
+    /** text 字段每长出一截就回调一次，传增量。 */
+    onDelta?: (delta: string) => void;
+  }): Promise<{ line: DialogueLine; meta: TurnMeta }> {
     const override = options?.override;
     const picked = override
       ? {
@@ -135,12 +126,7 @@ export class Conversation {
     };
 
     const instructions = characterInstructions(this.scene, picked.speaker);
-    const prompt = turnPrompt(
-      this.transcript,
-      picked.speaker,
-      picked.intent,
-      this.historyWindow,
-    );
+    const prompt = turnPrompt(this.transcript, picked.speaker, picked.intent, this.historyWindow);
 
     // 解析失败和跳出角色都要自己重试：SDK 的 maxRetries 只管传输层。
     const output = await withParseRetry(
@@ -170,11 +156,11 @@ export class Conversation {
           sent = text.length;
         }
 
-        const output = await result.output;
+        const lineOutput = await result.output;
         // schema 校验管不了内容：模型可能规规矩矩填了 JSON，但 text 里写的是
         // "我是 AI 不能扮演"。这种要当失败重试，否则会作为台词进 transcript。
-        if (looksLikeRefusal(output.text)) throw new RefusalError(output.text);
-        return output;
+        if (looksLikeRefusal(lineOutput.text)) throw new RefusalError(lineOutput.text);
+        return lineOutput;
       },
       this.parseAttempts,
       this.onRetry,
@@ -284,6 +270,8 @@ export class Conversation {
         return this.pickByBidding();
       case 'director':
         return this.pickByDirector();
+      default:
+        throw new Error(`未知调度策略：${String(this.policy)}`);
     }
   }
 
@@ -297,14 +285,10 @@ export class Conversation {
     // 导演这一步不检查跳出角色（它本来就不演角色），但解析失败同样要重试。
     const output = await withParseRetry(
       async () => {
-        const { output } = await generateText({
+        const { output: decision } = await generateText({
           model: this.directorModel,
           instructions: directorInstructions(this.scene),
-          prompt: directorPrompt(
-            this.transcript,
-            this.lastSpeakerId,
-            this.historyWindow,
-          ),
+          prompt: directorPrompt(this.transcript, this.lastSpeakerId, this.historyWindow),
           output: Output.object({
             schema: directorSchema(this.scene.characters),
           }),
@@ -312,7 +296,7 @@ export class Conversation {
           providerOptions: effortOptions(this.directorEffort),
           maxRetries: this.maxRetries,
         });
-        return output;
+        return decision;
       },
       this.parseAttempts,
       this.onRetry,
@@ -327,16 +311,14 @@ export class Conversation {
 
   private async pickByBidding() {
     // 上一句刚说完的人不参与竞价，避免自己接自己。
-    const bidders = this.scene.characters.filter(
-      (c) => c.id !== this.lastSpeakerId,
-    );
+    const bidders = this.scene.characters.filter((c) => c.id !== this.lastSpeakerId);
 
     const bids = await Promise.all(
       bidders.map(async (c) => {
         try {
           const output = await withParseRetry(
             async () => {
-              const { output } = await generateText({
+              const { output: bid } = await generateText({
                 model: this.model,
                 instructions: bidInstructions(this.scene, c),
                 prompt: bidPrompt(this.transcript, c, this.historyWindow),
@@ -347,7 +329,7 @@ export class Conversation {
                 providerOptions: effortOptions(this.effort),
                 maxRetries: this.maxRetries,
               });
-              return output;
+              return bid;
             },
             this.parseAttempts,
             this.onRetry,
@@ -370,9 +352,7 @@ export class Conversation {
     return {
       speaker: winner.character,
       intent: winner.intent,
-      reason: bids
-        .map((b) => `${b.character.name} ${b.urgency.toFixed(1)}`)
-        .join(' / '),
+      reason: bids.map((b) => `${b.character.name} ${b.urgency.toFixed(1)}`).join(' / '),
     };
   }
 }

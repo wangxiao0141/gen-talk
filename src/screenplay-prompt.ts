@@ -48,9 +48,7 @@ function isolationRules(scene: Scene): string {
 
   if (withSecrets.length) {
     lines.push(
-      `- 具体到这场戏：${withSecrets
-        .map((c) => `${c.name}那几条只有${c.name}知道`)
-        .join('；')}。`,
+      `- 具体到这场戏：${withSecrets.map((c) => `${c.name}那几条只有${c.name}知道`).join('；')}。`,
     );
   }
 
@@ -97,14 +95,8 @@ export function screenwriterInstructions(scene: Scene): string {
 }
 
 /** 续写一段的 user prompt。target 是目标句数，允许到自然停顿处提前收。 */
-export function beatPrompt(
-  transcript: DialogueLine[],
-  target: number,
-  window?: number,
-): string {
-  const parts = [
-    `# 目前的对话\n${renderOmniscientTranscript(transcript, window)}`,
-  ];
+export function beatPrompt(transcript: DialogueLine[], target: number, window?: number): string {
+  const parts = [`# 目前的对话\n${renderOmniscientTranscript(transcript, window)}`];
 
   // 导演插话是用户在界面上打进来的场外指令，渲染出来就是「导演：…」这一行。
   // 按 id 判断而不是按名字：真有个角色叫「导演」时，不能把他的台词当场外指令。

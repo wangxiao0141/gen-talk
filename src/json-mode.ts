@@ -7,11 +7,8 @@ import { IncrementalJsonExtractor, coerceToJson } from './extract-json';
  * TextStreamFilePart），和 wrapStream 要求的 V4 联合不兼容。
  * 这样推导出来的永远是当前版本 wrapStream 真正要的那个类型。
  */
-type StreamResult = Awaited<
-  ReturnType<NonNullable<LanguageModelMiddleware['wrapStream']>>
->;
-type StreamPart =
-  StreamResult['stream'] extends ReadableStream<infer P> ? P : never;
+type StreamResult = Awaited<ReturnType<NonNullable<LanguageModelMiddleware['wrapStream']>>>;
+type StreamPart = StreamResult['stream'] extends ReadableStream<infer P> ? P : never;
 
 /**
  * 一个中间件干三件事：schema 进提示词、非流式抠 JSON、流式增量抠 JSON。

@@ -11,13 +11,19 @@ import {
 import { DEFAULT_BEAT_TARGET } from '@/src/limits';
 import type { Effort, ModelId, TurnPolicy } from '@/src/types';
 import type { RunSettings } from '@/lib/use-talk';
-import type { TalkMode } from '@/lib/protocol';
+import type { CodexReasoningEffort, ModelBackend, TalkMode } from '@/lib/protocol';
 
 /**
  * 面板上的参数。字段全部必填，Select 就不用处理 undefined
  * （Radix Select 也不接受空字符串当 value）。
  */
 export interface Settings {
+  /** 模型从兼容 API 还是本机 Codex CLI 获取。 */
+  backend: ModelBackend;
+  /** default 表示使用本机 Codex 目录的首选模型。 */
+  codexModel: string;
+  /** default 表示使用所选模型的默认强度。 */
+  codexEffort: CodexReasoningEffort | 'default';
   /** 走哪条产出路径。见 lib/protocol.ts 的 TalkMode。 */
   mode: TalkMode;
   turns: number;
@@ -34,6 +40,9 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
+  backend: 'api',
+  codexModel: 'default',
+  codexEffort: 'default',
   mode: 'multi',
   turns: 8,
   policy: 'director',
@@ -51,7 +60,10 @@ export const DEFAULT_SETTINGS: Settings = {
 /** 面板参数 -> 请求参数。把哨兵值翻译回 undefined。 */
 export function toRunSettings(s: Settings): RunSettings {
   return {
-    mode: s.mode,
+    backend: s.backend,
+    codexModel: s.codexModel === 'default' ? undefined : s.codexModel,
+    codexEffort: s.codexEffort === 'default' ? undefined : s.codexEffort,
+    mode: s.backend === 'codex' ? 'single' : s.mode,
     beatTarget: s.beatTarget,
     turns: s.turns,
     policy: s.policy,
@@ -63,6 +75,19 @@ export function toRunSettings(s: Settings): RunSettings {
     historyWindow: s.historyWindow > 0 ? s.historyWindow : undefined,
   };
 }
+
+export const BACKENDS: { value: ModelBackend; label: string; hint: string }[] = [
+  {
+    value: 'codex',
+    label: '本地 Codex',
+    hint: '复用当前电脑上的 Codex 登录状态。第一版固定为单 agent，可选择本机 Codex 支持的模型和思考强度。',
+  },
+  {
+    value: 'api',
+    label: '兼容 API',
+    hint: '使用 AI_BASE_URL 和 AI_API_KEY，可用单 agent 或完整多 agent。',
+  },
+];
 
 export const MODES: { value: TalkMode; label: string; hint: string }[] = [
   {

@@ -22,8 +22,7 @@ export function renderTranscript(
   viewerId: string | null,
   window?: number,
 ): string {
-  const visible =
-    window && window > 0 ? transcript.slice(-window) : transcript;
+  const visible = window && window > 0 ? transcript.slice(-window) : transcript;
   if (visible.length === 0) return '（还没有人开口，你是第一个说话的人）';
 
   return visible
@@ -46,10 +45,7 @@ export function renderTranscript(
  * 再把 thought 藏起来没有意义，反而让它接不上前面埋的那点心思。
  * 多 agent 那条路继续用 renderTranscript——信息隔离在那边是靠"没给"来保证的。
  */
-export function renderOmniscientTranscript(
-  transcript: DialogueLine[],
-  window?: number,
-): string {
+export function renderOmniscientTranscript(transcript: DialogueLine[], window?: number): string {
   const visible = window && window > 0 ? transcript.slice(-window) : transcript;
   if (visible.length === 0) return '（还没有人开口，这场戏刚要开始）';
 
@@ -107,13 +103,11 @@ export const REGISTER = [
 /**
  * 角色扮演的 system instructions。私密信息只在这里出现。
  *
+ * @param scene 当前对话的共享场景和在场角色。
+ * @param self 本轮负责发言、可以看到自身私密信息的角色。
  * @param register 是否带上语感指导。产出台词时要，竞价报价时不要。
  */
-export function characterInstructions(
-  scene: Scene,
-  self: Character,
-  register = true,
-): string {
+export function characterInstructions(scene: Scene, self: Character, register = true): string {
   const others = scene.characters.filter((c) => c.id !== self.id);
 
   const blocks = [
@@ -161,9 +155,7 @@ export function turnPrompt(
   intent: string | null,
   window?: number,
 ): string {
-  const parts = [
-    `# 目前的对话\n${renderTranscript(transcript, self.id, window)}`,
-  ];
+  const parts = [`# 目前的对话\n${renderTranscript(transcript, self.id, window)}`];
   if (intent) parts.push(`# 你这句话的目的\n${intent}`);
   parts.push(
     `现在该「${self.name}」开口了。想想这个人此刻真实的反应是什么——可能只是「嗯」一声，可能是反问，可能话说到一半。别急着把道理讲完整。`,
@@ -174,10 +166,7 @@ export function turnPrompt(
 /** 导演的 instructions：他能看到所有人的私心，这是他能调度的原因。 */
 export function directorInstructions(scene: Scene): string {
   const roster = scene.characters
-    .map(
-      (c) =>
-        `${c.name}（id: ${c.id}）\n  人设：${c.persona}\n  他想要：${c.goal}`,
-    )
+    .map((c) => `${c.name}（id: ${c.id}）\n  人设：${c.persona}\n  他想要：${c.goal}`)
     .join('\n');
 
   return [
@@ -201,9 +190,7 @@ export function directorPrompt(
   lastSpeakerId: string | null,
   window?: number,
 ): string {
-  const parts = [
-    `# 目前的对话\n${renderTranscript(transcript, null, window)}`,
-  ];
+  const parts = [`# 目前的对话\n${renderTranscript(transcript, null, window)}`];
   if (lastSpeakerId) parts.push(`上一句是 ${lastSpeakerId} 说的。`);
   parts.push('决定下一句由谁说，以及他这句话要达到什么目的。');
   return parts.join('\n\n');
@@ -222,11 +209,7 @@ export function bidInstructions(scene: Scene, self: Character): string {
   ].join('\n\n');
 }
 
-export function bidPrompt(
-  transcript: DialogueLine[],
-  self: Character,
-  window?: number,
-): string {
+export function bidPrompt(transcript: DialogueLine[], self: Character, window?: number): string {
   return [
     `# 目前的对话\n${renderTranscript(transcript, self.id, window)}`,
     '你现在有多想说话？',

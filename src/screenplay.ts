@@ -1,26 +1,11 @@
 import { Output, streamText, type LanguageModel } from 'ai';
-import {
-  DEFAULT_MODEL,
-  effortOptions,
-  resolveModel,
-  type Effort,
-  type ModelId,
-} from './model';
+import { DEFAULT_MODEL, effortOptions, resolveModel, type Effort, type ModelId } from './model';
 import { DEFAULT_BEAT_TARGET, MAX_BEAT_LINES } from './limits';
 import { beatLineSchema, beatSchema, type BeatLineOutput } from './schema';
 import { beatPrompt, screenwriterInstructions } from './screenplay-prompt';
-import {
-  RefusalError,
-  RetryableError,
-  looksLikeRefusal,
-  withParseRetry,
-} from './retry';
-import type {
-  Character,
-  ConversationState,
-  DialogueLine,
-  Scene,
-} from './types';
+import { RefusalError, RetryableError, looksLikeRefusal, withParseRetry } from './retry';
+import { resolveGenerationRuntimeOptions, validateConversationScene } from './generation-options';
+import type { Character, ConversationState, DialogueLine, Scene } from './types';
 
 // 数值上限放在零依赖的 limits.ts：面板要用它们当滑块范围，不能顺着这里
 // 把 AI SDK 拖进浏览器 chunk。
@@ -74,9 +59,7 @@ export interface ScreenplayOptions {
 
 export interface BeatHooks {
   /** 某句的说话人已经定了，台词还没开始长。UI 用来立占位。 */
-  onLineStart?: (
-    info: { index: number; speaker: Character; meta: BeatLineMeta },
-  ) => void;
+  onLineStart?: (info: { index: number; speaker: Character; meta: BeatLineMeta }) => void;
   /** 某句的 text 长出一截。 */
   onDelta?: (info: { index: number; delta: string }) => void;
   /** 某句写完并通过校验。带完整字段。 */
@@ -120,24 +103,19 @@ export class Screenplay {
 
   constructor(options: ScreenplayOptions) {
     const { scene } = options;
-    if (scene.characters.length < 2) {
-      throw new Error('至少需要两个角色才能对话');
-    }
-    const ids = new Set(scene.characters.map((c) => c.id));
-    if (ids.size !== scene.characters.length) {
-      throw new Error('角色 id 有重复');
-    }
+    validateConversationScene(scene);
+    const runtimeOptions = resolveGenerationRuntimeOptions(options);
 
     this.scene = scene;
     this.modelId = options.model ?? DEFAULT_MODEL;
     this.model = resolveModel(this.modelId);
     this.effort = options.effort;
     this.beatTarget = clamp(options.beatTarget ?? DEFAULT_BEAT_TARGET);
-    this.temperature = options.temperature ?? 0.9;
-    this.historyWindow = options.historyWindow;
-    this.maxRetries = options.maxRetries ?? 4;
-    this.parseAttempts = options.parseAttempts ?? 3;
-    this.onRetry = options.onRetry;
+    this.temperature = runtimeOptions.temperature;
+    this.historyWindow = runtimeOptions.historyWindow;
+    this.maxRetries = runtimeOptions.maxRetries;
+    this.parseAttempts = runtimeOptions.parseAttempts;
+    this.onRetry = runtimeOptions.onRetry;
   }
 
   get lines(): readonly DialogueLine[] {
@@ -153,6 +131,7 @@ export class Screenplay {
    * 生成下一段。这是这条路的核心 API：一次调用推进一整段，说话人由模型自己挑。
    *
    * @param target 这一段要几句，默认用构造时的 beatTarget，上限 MAX_BEAT_LINES。
+   * @param hooks 流式台词的占位、增量、完成和撤回回调。
    */
   async nextBeat(
     target?: number,
@@ -257,8 +236,7 @@ export class Screenplay {
           // 等到 intent 或 text 出现才认这个 speakerId：在它之后的字段一旦开始写，
           // 说明 speakerId 这个字符串已经收尾了。否则可能拿到 "lin" 这种半截值，
           // 恰好撞上另一个角色 id 就会先立错名字再改。
-          const settled =
-            typeof el.intent === 'string' || typeof el.text === 'string';
+          const settled = typeof el.intent === 'string' || typeof el.text === 'string';
           if (!settled) continue;
 
           const speaker = this.scene.characters.find((c) => c.id === speakerId);
@@ -308,9 +286,7 @@ export class Screenplay {
       for await (const partial of result.partialOutputStream) {
         if (typeof partial?.plan === 'string') plan = partial.plan;
 
-        const arr = Array.isArray(partial?.lines)
-          ? (partial.lines as PartialLine[])
-          : [];
+        const arr = Array.isArray(partial?.lines) ? (partial.lines as PartialLine[]) : [];
 
         emitProgress(arr, cursor);
 
@@ -444,10 +420,7 @@ export class Screenplay {
     };
   }
 
-  static restore(
-    state: ConversationState,
-    options?: Omit<ScreenplayOptions, 'scene'>,
-  ): Screenplay {
+  static restore(state: ConversationState, options?: Omit<ScreenplayOptions, 'scene'>): Screenplay {
     const s = new Screenplay({ ...options, scene: state.scene });
     s.transcript = [...state.transcript];
     return s;
