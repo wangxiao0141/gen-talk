@@ -7,16 +7,27 @@
 - **多 agent**（`Conversation`）：每个角色一次独立调用，只拿到自己该知道的东西。信息隔离是架构保证的。一次调用推进一句。
 - **单 agent**（`Screenplay`）：一个模型兼任导演和所有演员，一次调用写出连续好几句。快 3 倍多，能做跨句呼应，代价是信息隔离降级成提示词约束。
 
-基于 Vercel AI SDK v7 的 structured output，接自建的 OpenAI 兼容端点。带一个 Next.js 界面。
+基于 Vercel AI SDK v7 的 structured output，支持本机 Codex CLI 和自建 OpenAI 兼容端点。带一个 Next.js 界面。
+
+环境要求：Node.js 24、pnpm 11。版本分别由 `.node-version` 和 `packageManager` 固定。
 
 ## 跑起来
 
 ```bash
-cp .env.example .env   # 填 AI_BASE_URL 和 AI_API_KEY，两个都必填
-pnpm dev               # 界面，http://localhost:3000
+cp .env.example .env   # 使用兼容 API 时填写 AI_BASE_URL 和 AI_API_KEY
+pnpm dev               # 界面，http://127.0.0.1:3000；默认走兼容 API
 pnpm demo              # 多 agent，12 句，导演调度
 pnpm screenplay        # 单 agent，12 句，一次调用出一段
 ```
+
+界面的“模型来源”可以随时切换：
+
+- **本地 Codex**：复用 `codex login` 的登录状态，不需要 `.env`。第一版只支持单 agent；模型和思考强度从当前 Codex CLI 的内置目录读取，也可以选择 Codex 默认。为避免把本地 agent 暴露到网络，这条路只在 `next dev` 中启用，`pnpm dev` 固定监听 `127.0.0.1`，生产环境直接关闭该路由。
+- **兼容 API**：复制 `.env.example` 为 `.env`，填写 `AI_BASE_URL` 和 `AI_API_KEY`。保留单 agent、多 agent、模型、思考强度和温度设置。
+
+本地 Codex 每次生成都会启动一个临时的 `codex exec`：不保存会话，在临时目录运行，只读沙箱，禁止审批，忽略个人配置/规则/MCP，只继承登录、网络和临时目录所需的环境变量，并用 JSON Schema 校验最终台词。模型目录来自 CLI 内置清单，具体账号权限会在执行时由 Codex 确认。第一版在进程结束后一次性显示这一段，不保证逐 token 流式。
+
+本地 Codex 仍是 agent：只读沙箱会阻止写入，但不把读取能力等同于“无工具模型”。因此该模式仅用于当前电脑上的可信场景和台词输入，不应通过代理或手动改监听地址的方式暴露给其他用户。
 
 命令行还能换策略、模型和思考强度：
 
@@ -33,11 +44,15 @@ pnpm screenplay 24 gpt-5.6-luna low 12  # 每次调用要 12 句（上限）
 其他脚本：
 
 ```bash
-pnpm typecheck      # tsc --noEmit
-pnpm test           # extractor 单测，不烧 token
-pnpm probe          # 各模型的 schema 符合率（真实调用）
-pnpm failure-rate   # 长 transcript 下的单次失败率，按原因分类
+pnpm check          # oxfmt + oxlint + 类型 + 测试 + production build
+pnpm test           # Vitest + 原有纯契约测试，不烧 token
+pnpm test:coverage  # 生成覆盖率报告
+pnpm probe          # 各模型的 schema 符合率（真实调用，会产生费用）
+pnpm failure-rate   # 长 transcript 失败率（真实调用，会产生费用）
 ```
+
+本地 production 模式先运行 `pnpm build`，再运行 `pnpm start`。开发和 production
+都固定监听 `127.0.0.1`；健康检查为 `http://127.0.0.1:3000/api/health`。
 
 ## 多 agent 用法
 
@@ -73,9 +88,15 @@ const { line, meta } = await conversation.nextLine();
 
 ```ts
 await conversation.run(8, {
-  onSpeaker: (speaker, meta) => {/* 调度出结果，台词还没开始。先立占位 */},
-  onDelta: (delta) => {/* text 每长出一截 */},
-  onLine: (line, meta) => {/* 校验过的完整对象，含 thought/emotion/action */},
+  onSpeaker: (speaker, meta) => {
+    /* 调度出结果，台词还没开始。先立占位 */
+  },
+  onDelta: (delta) => {
+    /* text 每长出一截 */
+  },
+  onLine: (line, meta) => {
+    /* 校验过的完整对象，含 thought/emotion/action */
+  },
 });
 ```
 
@@ -90,7 +111,7 @@ HTTP 那层是 NDJSON，一句的事件序列是 `line-start` → `line-delta` �
 续写：
 
 ```ts
-const state = conversation.dump();        // 可直接 JSON.stringify 存库
+const state = conversation.dump(); // 可直接 JSON.stringify 存库
 const resumed = Conversation.restore(state, { policy: 'bidding' });
 ```
 
@@ -115,10 +136,10 @@ await screenplay.run(14, { onLineStart, onDelta, onLine, onLineDrop, onBeat });
 
 同一场景生成 14 句的实测对比（`gpt-5.6-luna`、`effort='low'`，各跑一次）：
 
-| | 调用次数 | 总耗时 | 每句均摊 |
-| --- | --- | --- | --- |
-| 多 agent（`director`） | 28 | 87.3s | 6.2s |
-| 单 agent（每段 12 句） | 2 | 27.7s | 2.0s |
+|                        | 调用次数 | 总耗时 | 每句均摊 |
+| ---------------------- | -------- | ------ | -------- |
+| 多 agent（`director`） | 28       | 87.3s  | 6.2s     |
+| 单 agent（每段 12 句） | 2        | 27.7s  | 2.0s     |
 
 差距主要来自调用次数：导演策略每句要两次串行调用（挑人 + 产出台词），单 agent 一次调用出一整段。句数越多差距越大。
 
@@ -128,13 +149,13 @@ await screenplay.run(14, { onLineStart, onDelta, onLine, onLineDrop, onBeat });
 
 多 agent 那条路的核心：**每个角色只拿到自己该知道的东西。**
 
-| 字段 | 本人 | 其他角色 | 导演 |
-| --- | --- | --- | --- |
-| `persona` | ✅ | — | ✅ |
-| `publicProfile` | — | ✅ | ✅ |
-| `goal` | ✅ | ❌ | ✅ |
-| `secrets` | ✅ | ❌ | ❌ |
-| `thought`（历史台词里的） | 只有自己的 | ❌ | ❌ |
+| 字段                      | 本人       | 其他角色 | 导演 |
+| ------------------------- | ---------- | -------- | ---- |
+| `persona`                 | ✅         | —        | ✅   |
+| `publicProfile`           | —          | ✅       | ✅   |
+| `goal`                    | ✅         | ❌       | ✅   |
+| `secrets`                 | ✅         | ❌       | ❌   |
+| `thought`（历史台词里的） | 只有自己的 | ❌       | ❌   |
 
 `publicProfile` 不填就等于 `persona`。要藏人设就填它。
 
@@ -148,11 +169,11 @@ await screenplay.run(14, { onLineStart, onDelta, onLine, onLineDrop, onBeat });
 
 单 agent 那条路的调度是模型在同一次调用里自己做的，没有 `policy` 可选。
 
-| `policy` | 每句额外调用 | 说明 |
-| --- | --- | --- |
-| `round-robin` | 0 | 按 `characters` 顺序轮。便宜，但像会议发言。 |
-| `director` | 1 | 默认。导演挑人并给出这句话的 `intent`。 |
-| `bidding` | N-1（并行） | 每个角色自报发言欲望 0-10，最高的说。抢话感最强，最贵。 |
+| `policy`      | 每句额外调用 | 说明                                                    |
+| ------------- | ------------ | ------------------------------------------------------- |
+| `round-robin` | 0            | 按 `characters` 顺序轮。便宜，但像会议发言。            |
+| `director`    | 1            | 默认。导演挑人并给出这句话的 `intent`。                 |
+| `bidding`     | N-1（并行）  | 每个角色自报发言欲望 0-10，最高的说。抢话感最强，最贵。 |
 
 第一句固定由 `characters[0]` 开场，没有上下文可供调度。
 
@@ -170,12 +191,12 @@ gpt-5.6-luna  gpt-5.6-sol  gpt-5.6-terra  gpt-5.5  gpt-5.4
 
 实测单次调用耗时（2026-08-16，同一提示词各跑两次）：
 
-| 模型 | 耗时 |
-| --- | --- |
-| `gpt-5.6-terra` / `gpt-5.5` / `claude-haiku-4-5` | ~2s |
-| `gpt-5.6-sol` / `claude-opus-5` | ~2.2s |
-| `claude-sonnet-5` | ~3.2s |
-| `gpt-5.6-luna` | ~3.4s（`effort='low'`）／**9~18s（不指定强度）** |
+| 模型                                             | 耗时                                               |
+| ------------------------------------------------ | -------------------------------------------------- |
+| `gpt-5.6-terra` / `gpt-5.5` / `claude-haiku-4-5` | ~2s                                                |
+| `gpt-5.6-sol` / `claude-opus-5`                  | ~2.2s                                              |
+| `claude-sonnet-5`                                | ~3.2s                                              |
+| `gpt-5.6-luna`                                   | 约 3.4s（`effort='low'`）／**9–18s（不指定强度）** |
 
 默认台词和导演都用 `gpt-5.6-luna`，思考强度默认 `'low'`。
 
@@ -186,7 +207,7 @@ gpt-5.6-luna  gpt-5.6-sol  gpt-5.6-terra  gpt-5.5  gpt-5.4
 两点注意：
 
 - 端点是**明文 HTTP**，key 和全部对话内容在链路上不加密。放到公网环境前换 HTTPS 或加一层代理。
-- `/api/talk` 和 `/api/screenplay` **都没有任何鉴权**。任何能访问到这个服务的人都能消耗你的 API 额度。只在本地跑没问题，部署前必须加访问控制。
+- `/api/talk` 和 `/api/screenplay` 不提供公网账号鉴权，因此应用把“只允许当前电脑访问”作为硬边界：启动脚本固定绑定 `127.0.0.1`，Route Handler 也拒绝非回环 URL。不要通过代理或改监听地址对外暴露；若要部署，必须先补认证、限流和 HTTPS。
 
 ## 这个端点上的坑（都是实测的）
 
@@ -202,15 +223,15 @@ gpt-5.6-luna  gpt-5.6-sol  gpt-5.6-terra  gpt-5.5  gpt-5.4
 
 **5. 自带的 `extractJsonMiddleware()` 两个需求只能满足一个。** 它的默认 transform 只剥首尾的 markdown 围栏。实测失败有三种，它只能处理第一种：
 
-| 形态 | 自带 transform | 本项目的提取器 |
-| --- | --- | --- |
-| ` ```json ` 围栏包裹（有时不闭合） | ✅ | ✅ |
-| 散文前缀 + JSON（`^` 锚点匹配不上） | ❌ | ✅ |
-| JSON 被截断 | ❌ | ❌（只能重试） |
+| 形态                                | 自带 transform | 本项目的提取器 |
+| ----------------------------------- | -------------- | -------------- |
+| ` ```json ` 围栏包裹（有时不闭合）  | ✅             | ✅             |
+| 散文前缀 + JSON（`^` 锚点匹配不上） | ❌             | ✅             |
+| JSON 被截断                         | ❌             | ❌（只能重试） |
 
 传自定义 `transform` 能解决第二种，但会踩到另一个坑：它因此切到 `buffering` 模式（源码里 `phase: hasCustomTransform ? 'buffering' : 'prefix'`），整段文本攒到 `text-end` 才吐——**流式直接没了**。所以自带那个中间件在"处理散文前缀"和"支持流式"之间只能选一个。
 
-`src/json-mode.ts` 自己实现了整个中间件，`src/extract-json.ts` 提供两个提取器：`coerceToJson`（非流式，括号配对扫描）和 `IncrementalJsonExtractor`（流式，跨块维护字符串状态、丢掉第一个 `{` 之前和顶层 `}` 之后的一切）。`pnpm test` 覆盖 22 个用例，流式的部分按 1/2/3/7/1000 字符五种粒度切块喂，结果必须完全一致——逐字粒度最容易暴露跨块状态 bug。
+`src/json-mode.ts` 自己实现了整个中间件，`src/extract-json.ts` 提供两个提取器：`coerceToJson`（非流式，括号配对扫描）和 `IncrementalJsonExtractor`（流式，跨块维护字符串状态、丢掉第一个 `{` 之前和顶层 `}` 之后的一切）。`pnpm test:contract` 覆盖 22 个提取器用例，流式的部分按 1/2/3/7/1000 字符五种粒度切块喂，结果必须完全一致——逐字粒度最容易暴露跨块状态 bug。
 
 **6. `maxRetries` 不覆盖解析失败。** 解析失败时 HTTP 是 200，SDK 认为调用成功，直接抛 `NoObjectGeneratedError`，一次重试都不做。而 `repairText` 只存在于已废弃的 `generateObject`/`streamObject`，`generateText` 上没有。所以重试得自己写（`src/retry.ts`）。
 
@@ -265,6 +286,14 @@ examples/           示例场景 + 命令行（逐字打印，命令行也能验
 test/               不烧 token 的单测
 scratch/            对着真实端点的测量脚本
 ```
+
+## 项目文档
+
+- [项目总览](docs/00-项目总览.md)
+- [技术架构](docs/01-技术架构.md)
+- [接口与事件契约](docs/02-接口与事件契约.md)
+- [安全与运行](docs/03-安全与运行.md)
+- [测试与验收](docs/04-测试与验收.md)
 
 ## 关于 AI SDK 版本
 
