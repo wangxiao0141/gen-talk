@@ -1,6 +1,7 @@
-import { Conversation, MODELS, silenceExpectedWarnings } from '../src/index';
-import type { Effort, ModelId, TurnPolicy } from '../src/index';
-import { scene } from './scene';
+import { printLineDetails } from '@/examples/console-output';
+import { scene } from '@/examples/scene';
+import { Conversation, MODELS, silenceExpectedWarnings } from '@/src';
+import type { Effort, ModelId, TurnPolicy } from '@/src';
 
 silenceExpectedWarnings();
 
@@ -68,13 +69,7 @@ await conversation.run(turns, {
   },
   onLine: (line) => {
     headerPrinted = false; // 这一句收尾，下一句要重新打名字
-    const bits: string[] = [];
-    if (line.emotion) bits.push(line.emotion);
-    if (line.action) bits.push(line.action);
-    process.stdout.write('\n');
-    if (bits.length) process.stdout.write(`  \x1b[90m（${bits.join('，')}）\x1b[0m\n`);
-    if (line.thought) process.stdout.write(`  \x1b[90m心里：${line.thought}\x1b[0m\n`);
-    process.stdout.write('\n');
+    printLineDetails(line);
   },
   onError: (err, at) => {
     console.error(
@@ -85,8 +80,6 @@ await conversation.run(turns, {
 
 const total = ((Date.now() - started) / 1000).toFixed(1);
 const ttft = firstDeltaAt ? ((firstDeltaAt - started) / 1000).toFixed(1) : '-';
-console.log(
-  `${'─'.repeat(60)}\n${conversation.lines.length} 句 / 总计 ${total}s / 首字 ${ttft}s`,
-);
+console.log(`${'─'.repeat(60)}\n${conversation.lines.length} 句 / 总计 ${total}s / 首字 ${ttft}s`);
 if (conversation.shouldEnd) console.log('有人想收场了，提前停了。');
 console.log();

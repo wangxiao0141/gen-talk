@@ -1,11 +1,7 @@
-import {
-  MAX_BEAT_LINES,
-  MODELS,
-  Screenplay,
-  silenceExpectedWarnings,
-} from '../src/index';
-import type { Effort, ModelId } from '../src/index';
-import { scene } from './scene';
+import { printLineDetails } from '@/examples/console-output';
+import { scene } from '@/examples/scene';
+import { MAX_BEAT_LINES, MODELS, Screenplay, silenceExpectedWarnings } from '@/src';
+import type { Effort, ModelId } from '@/src';
 
 silenceExpectedWarnings();
 
@@ -74,14 +70,7 @@ await screenplay.run(turns, {
     process.stdout.write(delta);
   },
   onLine: (line, meta) => {
-    const bits: string[] = [];
-    if (line.emotion) bits.push(line.emotion);
-    if (line.action) bits.push(line.action);
-    process.stdout.write('\n');
-    if (bits.length) process.stdout.write(`  \x1b[90m（${bits.join('，')}）\x1b[0m\n`);
-    if (line.thought) process.stdout.write(`  \x1b[90m心里：${line.thought}\x1b[0m\n`);
-    if (meta.intent) process.stdout.write(`  \x1b[90m意图：${meta.intent}\x1b[0m\n`);
-    process.stdout.write('\n');
+    printLineDetails(line, meta.intent);
   },
   // 立了占位却没过校验的句子。命令行没法把已经打出来的字收回去，
   // 所以明确标一行，免得把废弃的半截台词当成正文读。

@@ -14,20 +14,13 @@ const contentFields = {
     .describe(
       '说出口的话。口语，可以很短（三五个字，甚至两个字），也可以长；可以不完整、可以改口、可以有语病。不要旁白，不要加引号',
     ),
-  thought: z
-    .string()
-    .nullable()
-    .describe('没说出口的心理活动，一两句就够，没有就 null'),
+  thought: z.string().nullable().describe('没说出口的心理活动，一两句就够，没有就 null'),
   emotion: z.string().nullable().describe('当下情绪，两三个字'),
   action: z
     .string()
     .nullable()
-    .describe(
-      '伴随的动作或神态。多数时候应该是 null——真人不是每句话都配一个明显动作',
-    ),
-  addressedTo: z
-    .array(z.string())
-    .describe('主要对谁说，用角色 id。对所有人就给空数组'),
+    .describe('伴随的动作或神态。多数时候应该是 null——真人不是每句话都配一个明显动作'),
+  addressedTo: z.array(z.string()).describe('主要对谁说，用角色 id。对所有人就给空数组'),
 };
 
 /** 多 agent 那条路：一次调用产出一句，说话人由外面的调度决定，所以 schema 里没有。 */
@@ -54,11 +47,7 @@ export function directorSchema(characters: Character[]) {
 
 /** 竞价模式下每个角色自己报的发言欲望。 */
 export const bidSchema = z.object({
-  urgency: z
-    .number()
-    .min(0)
-    .max(10)
-    .describe('你现在有多想说话，0 完全不想，10 必须马上说'),
+  urgency: z.number().min(0).max(10).describe('你现在有多想说话，0 完全不想，10 必须马上说'),
   intent: z.string().describe('如果轮到你，你要达到什么目的'),
 });
 
@@ -79,9 +68,7 @@ export function beatLineSchema(characters: Character[]) {
         '这句话要达到什么目的，一句话。可以很小很琐碎——「装没听见」「只想赶紧散会」「打断他」都算，不用每句都承担重要功能',
       ),
     ...contentFields,
-    wantsToEnd: z
-      .boolean()
-      .describe('说这句话的人觉得这场对话到这里可以结束了'),
+    wantsToEnd: z.boolean().describe('说这句话的人觉得这场对话到这里可以结束了'),
   });
 }
 
@@ -96,13 +83,10 @@ export type BeatLineOutput = z.infer<ReturnType<typeof beatLineSchema>>;
 export function beatSchema(characters: Character[]) {
   return z.object({
     // 放在 lines 前面：它先流出来，UI 在第一句台词开始长之前就能显示这一段的安排。
-    plan: z
-      .string()
-      .describe(
-        '这一段整体打算怎么走，一句话。给开发者看的调试信息，不会给角色看',
-      ),
+    plan: z.string().describe('这一段整体打算怎么走，一句话。给开发者看的调试信息，不会给角色看'),
     lines: z
       .array(beatLineSchema(characters))
+      .min(1, '至少生成一句台词')
       .describe('按时间顺序排的连续台词，一个元素是一个人说一次话'),
   });
 }

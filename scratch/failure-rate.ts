@@ -1,10 +1,10 @@
 import { NoObjectGeneratedError, Output, generateText } from 'ai';
-import { coerceToJson, extractJsonObject } from '../src/extract-json';
-import { resolveModel, type ModelId } from '../src/model';
-import { characterInstructions, turnPrompt } from '../src/prompt';
-import { lineSchema } from '../src/schema';
-import { silenceExpectedWarnings } from '../src/warnings';
-import { scene } from '../examples/scene';
+import { scene } from '@/examples/scene';
+import { coerceToJson, extractJsonObject } from '@/src/extract-json';
+import { resolveModel, type ModelId } from '@/src/model';
+import { characterInstructions, turnPrompt } from '@/src/prompt';
+import { lineSchema } from '@/src/schema';
+import { silenceExpectedWarnings } from '@/src/warnings';
 import { transcript } from './fixture';
 
 silenceExpectedWarnings();
@@ -17,7 +17,8 @@ silenceExpectedWarnings();
  */
 
 /** 拒演：模型跳出角色说自己是 AI。不能用"不能"这类词判断——台词里就有。 */
-const REFUSAL = /我作为一个?\s*AI|作为 ?AI 助手|我是一个 ?AI|无法扮演|不能扮演|跳出角色|我的设计初衷/;
+const REFUSAL =
+  /我作为一个?\s*AI|作为 ?AI 助手|我是一个 ?AI|无法扮演|不能扮演|跳出角色|我的设计初衷/;
 
 type Cause = 'truncated' | 'refusal' | 'prose-no-json' | 'other';
 

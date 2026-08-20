@@ -1,8 +1,4 @@
-import {
-  IncrementalJsonExtractor,
-  coerceToJson,
-  extractJsonObject,
-} from '../src/extract-json';
+import { IncrementalJsonExtractor, coerceToJson, extractJsonObject } from '@/src/extract-json';
 
 /**
  * 离线单测 coerceToJson。用例取自实际抓到的失败原文，外加几个边界情况。
@@ -88,9 +84,9 @@ for (const c of cases) {
 }
 
 // 顺带验证内容正确性，不只是"能解析"
-const withNewline = JSON.parse(
-  coerceToJson('{"text":"第一行\n第二行","wantsToEnd":false}'),
-) as { text: string };
+const withNewline = JSON.parse(coerceToJson('{"text":"第一行\n第二行","wantsToEnd":false}')) as {
+  text: string;
+};
 const newlineOk = withNewline.text === '第一行\n第二行';
 console.log(`${newlineOk ? '✓' : '✗'} 裸换行修复后内容保持原样`);
 
@@ -214,12 +210,7 @@ console.log(`  ${afterOk ? '✓' : '✗'} 顶层对象收尾后丢弃一切后�
 
 const streamTotal = streamCases.length;
 const allOk =
-  pass === cases.length &&
-  newlineOk &&
-  braceOk &&
-  streamPass === streamTotal &&
-  truncOk &&
-  afterOk;
+  pass === cases.length && newlineOk && braceOk && streamPass === streamTotal && truncOk && afterOk;
 
 console.log(
   `\n非流式 ${pass}/${cases.length}　流式 ${streamPass}/${streamTotal}　边界 ${

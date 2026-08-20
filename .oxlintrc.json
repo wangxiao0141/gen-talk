@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error",
+    "perf": "warn",
+    "suspicious": "warn"
+  },
+  "plugins": ["import", "jsx-a11y", "nextjs", "node", "promise", "react", "typescript", "vitest"],
+  "env": {
+    "browser": true,
+    "node": true
+  },
+  "ignorePatterns": [".next/**", "coverage/**", "node_modules/**", "test/fixtures/**"],
+  "rules": {
+    "eslint/no-await-in-loop": "off",
+    "import/no-unassigned-import": "off",
+    "react/react-in-jsx-scope": "off",
+    "typescript/no-unsafe-type-assertion": "off"
+  },
+  "overrides": [
+    {
+      "files": ["components/control-panel.tsx", "components/control-panel/scene-editor-panel.tsx"],
+      "rules": {
+        "react/no-array-index-key": "off"
+      }
+    }
+  ],
+  "options": {
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error",
+    "typeAware": true
+  }
+}

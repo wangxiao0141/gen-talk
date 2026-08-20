@@ -3,5 +3,13 @@ node_modules/
 .env.local
 *.log
 .next/
+coverage/
+.next-profiles/
 next-env.d.ts
 *.tsbuildinfo
+
+# JetBrains：只共享项目运行配置，忽略本机 JDK、模块和工作区状态。
+.idea/*
+!.idea/runConfigurations/
+.idea/runConfigurations/*
+!.idea/runConfigurations/gen_talk_dev.xml

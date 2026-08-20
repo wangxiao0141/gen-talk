@@ -42,7 +42,9 @@ export class RefusalError extends Error {
  * 解析失败时 HTTP 是 200，SDK 认为调用成功，直接把 NoObjectGeneratedError 抛出来，
  * 一次重试都不会做。实测这个端点解析失败率有 10~20%，不重试的话长对话几乎必断。
  *
+ * @param fn 每次尝试实际执行的生成或解析操作。
  * @param attempts 总尝试次数（含第一次）
+ * @param onRetry 一次可重试失败后的观测回调。
  */
 export async function withParseRetry<T>(
   fn: () => Promise<T>,
@@ -61,7 +63,7 @@ export async function withParseRetry<T>(
         e instanceof RetryableError;
       if (!retryable) throw e;
 
-      last = e as Error;
+      last = e;
       onRetry?.(last, i + 1);
     }
   }

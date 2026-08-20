@@ -1,0 +1,19 @@
+export const CODEX_REASONING_EFFORTS = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+] as const;
+
+export type CodexReasoningEffort = (typeof CODEX_REASONING_EFFORTS)[number];
+
+export interface CodexModelOption {
+  id: string;
+  label: string;
+  defaultEffort: CodexReasoningEffort;
+  efforts: CodexReasoningEffort[];
+  isDefault: boolean;
+}

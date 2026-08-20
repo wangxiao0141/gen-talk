@@ -1,23 +1,15 @@
-import type {
-  DialogueLine,
-  Effort,
-  ModelId,
-  Scene,
-  TurnPolicy,
-} from '@/src/types';
+import type { DialogueLine } from '@/src/types';
 import type { TurnMeta } from '@/src/engine';
 import type { BeatLineMeta } from '@/src/screenplay';
+export type { CodexModelOption, CodexReasoningEffort } from '@/src/codex-types';
+export type { CodexRequest } from '@/src/codex-request';
+export type { ScreenplayRequest, TalkRequest } from '@/src/talk-request';
 
 /**
  * 导演插话的表示。实现搬到了 `src/director.ts`——提示词那层也要认这些行，
  * 而 src/ 不该反向依赖 lib/。这里 re-export，对外入口没变。
  */
-export {
-  DIRECTOR_ID,
-  DIRECTOR_NAME,
-  directorLine,
-  isDirectorLine,
-} from '@/src/director';
+export { DIRECTOR_ID, DIRECTOR_NAME, directorLine, isDirectorLine } from '@/src/director';
 
 /**
  * 两条产出路径。
@@ -31,44 +23,21 @@ export {
  */
 export type TalkMode = 'multi' | 'single';
 
+/** 台词由兼容 API 还是当前电脑上的 Codex CLI 生成。 */
+export type ModelBackend = 'api' | 'codex';
+
 /**
  * 一句台词的调度信息。两条路的形状对齐，UI 不用分叉。
  * multi 那边是 TurnMeta，single 那边是 BeatLineMeta。
  */
-export type LineSchedule = TurnMeta | BeatLineMeta;
-
-/** 两条路都要的参数。 */
-interface CommonRequest {
-  scene: Scene;
-  /** 已有台词，含导演插话。服务端据此恢复对话，自己不存状态。 */
-  transcript: DialogueLine[];
-  /** 这次最多生成几句。 */
-  turns: number;
-  model?: ModelId;
-  effort?: Effort;
-  temperature?: number;
-  historyWindow?: number;
+export interface LocalCodexLineMeta {
+  policy: 'codex';
+  reason: string | null;
+  intent: string | null;
+  model: string;
 }
 
-/** POST /api/talk 的请求体。 */
-export interface TalkRequest extends CommonRequest {
-  policy: TurnPolicy;
-  directorModel?: ModelId;
-  directorEffort?: Effort;
-  /** 指定第一句由谁说，跳过调度。后续几句仍然正常调度。 */
-  speakerId?: string;
-}
-
-/**
- * POST /api/screenplay 的请求体。
- *
- * 没有 policy 和 director*：调度是模型在同一次调用里自己做的，没有单独的导演。
- * 也没有 speakerId：指定说话人属于逐句控制，那是 multi 那条路的能力。
- */
-export interface ScreenplayRequest extends CommonRequest {
-  /** 一次调用产出几句，默认 6，上限见 src/screenplay.ts 的 MAX_BEAT_LINES。 */
-  beatTarget?: number;
-}
+export type LineSchedule = TurnMeta | BeatLineMeta | LocalCodexLineMeta;
 
 /**
  * NDJSON 流里的一条事件。两条路共用，客户端不用分支。
